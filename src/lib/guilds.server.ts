@@ -1,11 +1,14 @@
 import type { Json } from "@/integrations/supabase/types";
 import {
   canManageGuild,
+  canManageGuildMember,
   fetchBotGuild,
   fetchGuildChannels,
+  fetchGuildMember,
   inspectBotGuild,
   fetchGuildRoles,
   fetchUserGuilds,
+  refreshAccessToken,
 } from "./discord-api.server";
 import { MODULE_DEFAULTS, withDefaults } from "./module-defaults";
 import type { ModuleKey } from "./discord";
@@ -16,6 +19,39 @@ async function admin() {
   return supabaseAdmin;
 }
 
+async function discordAccessToken(userId: string) {
+  const db = await admin();
+  const { data: row } = await db
+    .from("discord_users")
+    .select("access_token, refresh_token, token_expires_at")
+    .eq("id", userId)
+    .maybeSingle();
+  const accessToken = row?.access_token?.startsWith("v1.") ? null : row?.access_token ?? null;
+  if (!accessToken) return null;
+  const refreshToken = row?.refresh_token?.startsWith("v1.") ? null : row?.refresh_token ?? null;
+  const expiresAt = row?.token_expires_at ? new Date(row.token_expires_at).getTime() : 0;
+  if (refreshToken && expiresAt > 0 && expiresAt <= Date.now() + 5 * 60_000) {
+    try {
+      const refreshed = await refreshAccessToken(refreshToken);
+      const refreshedExpiresAt = new Date(Date.now() + refreshed.expires_in * 1000).toISOString();
+      await db
+        .from("discord_users")
+        .update({
+          access_token: refreshed.access_token,
+          refresh_token: refreshed.refresh_token || refreshToken,
+          token_expires_at: refreshedExpiresAt,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", userId);
+      return refreshed.access_token;
+    } catch {
+      if (expiresAt <= Date.now()) return null;
+    }
+  }
+
+  return accessToken;
+}
+
 export interface ManageableGuild {
   id: string;
   name: string;
@@ -24,17 +60,52 @@ export interface ManageableGuild {
   memberCount: number | null;
 }
 
+async function botConfirmedGuildAccess(guildId: string, userId: string) {
+  const botGuildResult = await inspectBotGuild(guildId);
+  const botGuild = botGuildResult.data;
+  if (!botGuild) return null;
+  if (botGuild.owner_id === userId) {
+    return {
+      id: botGuild.id,
+      name: botGuild.name,
+      icon: botGuild.icon,
+      owner: true,
+      owner_id: botGuild.owner_id,
+    };
+  }
+
+  const [member, roles] = await Promise.all([
+    fetchGuildMember(guildId, userId),
+    fetchGuildRoles(guildId),
+  ]);
+  if (!canManageGuildMember(member, roles)) return null;
+  return {
+    id: botGuild.id,
+    name: botGuild.name,
+    icon: botGuild.icon,
+    owner: false,
+    owner_id: botGuild.owner_id,
+    permissions: "8",
+  };
+}
+
+async function resolveGuildAccess(
+  guildId: string,
+  userId: string,
+  oauthGuilds: Awaited<ReturnType<typeof fetchUserGuilds>>,
+) {
+  const oauthMatch = oauthGuilds.find((guild) => guild.id === guildId && canManageGuild(guild, userId));
+  return oauthMatch ?? (await botConfirmedGuildAccess(guildId, userId));
+}
+
 export async function listManageableGuilds(): Promise<ManageableGuild[]> {
   const user = await requireSessionUser();
-  const db = await admin();
-  const { data: row } = await db
-    .from("discord_users")
-    .select("access_token")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (!row?.access_token) return [];
+  const accessToken = await discordAccessToken(user.id);
+  if (!accessToken) return [];
 
-  const guilds = (await fetchUserGuilds(row.access_token)).filter(canManageGuild);
+  const guilds = (await fetchUserGuilds(accessToken)).filter((guild) =>
+    canManageGuild(guild, user.id),
+  );
   const results = await Promise.all(
     guilds.map(async (g) => {
       const botGuild = await fetchBotGuild(g.id);
@@ -54,15 +125,10 @@ export async function listManageableGuilds(): Promise<ManageableGuild[]> {
 
 export async function assertGuildAccess(guildId: string) {
   const user = await requireSessionUser();
-  const db = await admin();
-  const { data: row } = await db
-    .from("discord_users")
-    .select("access_token")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (!row?.access_token) throw new Error("UNAUTHENTICATED");
-  const guilds = await fetchUserGuilds(row.access_token);
-  const match = guilds.find((g) => g.id === guildId && canManageGuild(g));
+  const accessToken = await discordAccessToken(user.id);
+  if (!accessToken) throw new Error("UNAUTHENTICATED");
+  const guilds = await fetchUserGuilds(accessToken);
+  const match = await resolveGuildAccess(guildId, user.id, guilds);
   if (!match) throw new Error("FORBIDDEN");
   return { user, guild: match };
 }
@@ -101,7 +167,7 @@ export async function loadGuildWorkspace(guildId: string) {
   for (const key of Object.keys(MODULE_DEFAULTS) as ModuleKey[]) {
     const found = modules.data?.find((m) => m.module === key);
     moduleMap[key] = {
-      enabled: found?.enabled ?? false,
+      enabled: found?.enabled ?? (key === "commands" || key === "tickets"),
       config: withDefaults(key, found?.config),
     };
   }
@@ -170,7 +236,7 @@ export async function listGuildItems(guildId: string, kind: string) {
 export async function upsertGuildItem(input: {
   guildId: string;
   kind: string;
-  id?: string;
+  id?: string | undefined;
   name: string;
   enabled: boolean;
   data: Record<string, unknown>;

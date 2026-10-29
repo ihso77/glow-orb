@@ -112,6 +112,14 @@ export const MODULE_DEFAULTS: Record<ModuleKey, Record<string, unknown>> = {
       emojiSpam: { enabled: false, limit: 8, action: "block" },
     },
   },
+  messageguard: {
+    channelId: "",
+    channelName: "mrbeast-guard",
+    categoryId: "",
+    punishment: "kick",
+    punishmentCount: 0,
+    messageId: "",
+  },
   protection: {
     logChannelId: "",
     whitelist: [] as string[],
@@ -121,13 +129,80 @@ export const MODULE_DEFAULTS: Record<ModuleKey, Record<string, unknown>> = {
       channelCreate: { enabled: false, limit: 3, windowSeconds: 20, punishment: "removeRoles" },
       roleDelete: { enabled: false, limit: 2, windowSeconds: 20, punishment: "kick" },
       roleCreate: { enabled: false, limit: 3, windowSeconds: 20, punishment: "removeRoles" },
+      roleUpdate: { enabled: false, limit: 5, windowSeconds: 30, punishment: "removeRoles" },
       ban: { enabled: false, limit: 3, windowSeconds: 30, punishment: "ban" },
       kick: { enabled: false, limit: 4, windowSeconds: 30, punishment: "removeRoles" },
       webhook: { enabled: false, limit: 2, windowSeconds: 30, punishment: "removeRoles" },
       botAdd: { enabled: false, limit: 1, windowSeconds: 60, punishment: "kick" },
       everyoneMention: { enabled: false, limit: 1, windowSeconds: 30, punishment: "timeout" },
       serverUpdate: { enabled: false, limit: 2, windowSeconds: 60, punishment: "removeRoles" },
+      memberUpdate: { enabled: false, limit: 5, windowSeconds: 30, punishment: "removeRoles" },
+      massRoleChange: { enabled: false, limit: 3, windowSeconds: 30, punishment: "removeRoles" },
+      webhookCreate: { enabled: false, limit: 2, windowSeconds: 30, punishment: "removeRoles" },
     },
+  },
+  logging: {
+    channelId: "",
+    enabledEvents: [
+      "messageDelete",
+      "messageUpdate",
+      "memberJoin",
+      "memberLeave",
+      "memberBan",
+      "memberUnban",
+      "roleCreate",
+      "roleDelete",
+      "roleUpdate",
+      "channelCreate",
+      "channelDelete",
+      "channelUpdate",
+      "voiceState",
+      "ticket",
+      "moderation",
+    ] as string[],
+    includeBots: true,
+    includeMessageContent: false,
+    ignoredChannelIds: [] as string[],
+    ignoredRoleIds: [] as string[],
+    colors: {
+      moderation: "#ef4444",
+      member: "#22c55e",
+      message: "#f59e0b",
+      channel: "#38bdf8",
+      role: "#a78bfa",
+      voice: "#14b8a6",
+      ticket: "#7c5cff",
+      system: "#94a3b8",
+    },
+  },
+  customcommands: {
+    prefix: "!",
+    ignoreBots: true,
+    deleteTrigger: false,
+    cooldownSeconds: 3,
+  },
+  tickets: {
+    panelEnabled: true,
+    panelChannelId: "",
+    categoryId: "",
+    supportRoleIds: [] as string[],
+    transcriptChannelId: "",
+    panelTitle: "Need a hand?",
+    panelDescription: "Open a private support ticket and our team will be with you shortly.",
+    panelColor: "#7C5CFF",
+    panelMessageId: "",
+    ticketName: "ticket-{username}",
+    notifyStaff: true,
+    allowClaim: true,
+    allowPriorityChange: true,
+    requireSubject: true,
+    requireDetails: false,
+    maxOpenPerUser: 1,
+    transcriptEnabled: true,
+  },
+  commands: {
+    disabled: [] as string[],
+    colorRoleIds: [] as string[],
   },
 };
 
@@ -137,11 +212,14 @@ export function withDefaults(module: ModuleKey, config: unknown): Record<string,
   return deepMerge(structuredClone(base), config as Record<string, unknown>);
 }
 
+const UNSAFE_CONFIG_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function deepMerge(
   target: Record<string, unknown>,
   source: Record<string, unknown>,
 ): Record<string, unknown> {
   for (const [key, value] of Object.entries(source)) {
+    if (UNSAFE_CONFIG_KEYS.has(key)) continue;
     const existing = target[key];
     if (
       value &&

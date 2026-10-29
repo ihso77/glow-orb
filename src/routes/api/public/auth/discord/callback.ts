@@ -3,13 +3,21 @@ import { DiscordOAuthError, exchangeCode, fetchCurrentUser } from "@/lib/discord
 import { callbackUrl, requestOrigin } from "@/lib/origin.server";
 import { SESSION_TTL_DAYS, buildSessionCookie } from "@/lib/session.server";
 
+import { allowRateLimit, requestAddress } from "@/lib/rate-limit.server";
+
 function cookies(request: Request): Record<string, string> {
   const out: Record<string, string> = {};
   const header = request.headers.get("cookie");
   if (!header) return out;
   for (const part of header.split(";")) {
     const [key, ...rest] = part.trim().split("=");
-    if (key) out[key] = decodeURIComponent(rest.join("="));
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(rest.join("="));
+      } catch {
+        // Ignore malformed cookie values and let the state check fail safely.
+      }
+    }
   }
   return out;
 }
@@ -22,6 +30,12 @@ export const Route = createFileRoute("/api/public/auth/discord/callback")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        if (!allowRateLimit(`oauth-callback:${requestAddress(request)}`, 20, 10 * 60_000)) {
+          return new Response("Too many OAuth callbacks. Try again later.", {
+            status: 429,
+            headers: { "Retry-After": "600", "Content-Type": "text/plain; charset=utf-8" },
+          });
+        }
         const origin = requestOrigin(request);
         const url = new URL(request.url);
         const code = url.searchParams.get("code");
@@ -94,6 +108,7 @@ export const Route = createFileRoute("/api/public/auth/discord/callback")({
           return new Response(null, { status: 302, headers });
         } catch (error) {
           console.error(`[OAuth] Discord callback failed at ${stage}`, error);
+
           if (stage === "token_exchange" && error instanceof DiscordOAuthError) {
             return fail("oauth_failed", `${stage}_${error.status}_${error.code}`);
           }

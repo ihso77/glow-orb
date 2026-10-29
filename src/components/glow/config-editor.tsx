@@ -74,10 +74,40 @@ const LABELS: Record<string, [string, string]> = {
   percent: ["النسبة %", "Percent %"],
   nameTemplate: ["قالب الاسم", "Name template"],
   defaultUserLimit: ["حد الأعضاء", "User limit"],
-  panelEnabled: ["لوحة التحكم", "Control panel"],
+  panelEnabled: ["تفعيل اللوحة", "Enable panel"],
+  panelChannelId: ["قناة لوحة التذاكر", "Panel channel"],
+  transcriptChannelId: ["قناة السجلات", "Transcript channel"],
+  supportRoleIds: ["رولات فريق الدعم", "Support roles"],
+  panelTitle: ["عنوان اللوحة", "Panel title"],
+  panelDescription: ["وصف اللوحة", "Panel description"],
+  panelColor: ["لون اللوحة", "Panel color"],
+  ticketName: ["قالب اسم التذكرة", "Ticket name template"],
+  notifyStaff: ["تنبيه فريق الدعم", "Notify support team"],
+  allowClaim: ["السماح باستلام التذكرة", "Allow claiming"],
+  allowPriorityChange: ["السماح بتغيير الأولوية", "Allow priority changes"],
+  requireSubject: ["إلزام موضوع التذكرة", "Require ticket subject"],
+  requireDetails: ["إلزام تفاصيل الطلب", "Require ticket details"],
+  maxOpenPerUser: ["أقصى تذاكر مفتوحة للعضو", "Max open tickets per user"],
+  transcriptEnabled: ["حفظ السجل", "Save transcript"],
   deleteWhenEmpty: ["حذف عند الفراغ", "Delete when empty"],
   allowRename: ["السماح بتغيير الاسم", "Allow rename"],
   allowLock: ["السماح بالقفل", "Allow lock"],
+  memberUpdate: ["تغييرات الأعضاء", "Member updates"],
+  massRoleChange: ["تغيير رولات جماعي", "Mass role changes"],
+  webhookCreate: ["إنشاء Webhook", "Webhook creation"],
+  enabledEvents: ["أنواع الأحداث", "Enabled events"],
+  includeBots: ["تسجيل أحداث البوتات", "Log bot events"],
+  includeMessageContent: ["حفظ محتوى الرسائل", "Include message content"],
+  ignoredChannelIds: ["قنوات مستثناة من اللوق", "Ignored channels"],
+  ignoredRoleIds: ["رولات مستثناة من اللوق", "Ignored roles"],
+  colors: ["ألوان اللوقات", "Log colors"],
+  moderation: ["الإشراف", "Moderation"],
+  member: ["الأعضاء", "Members"],
+  channel: ["القنوات", "Channels"],
+  role: ["الرولات", "Roles"],
+  voice: ["الصوت", "Voice"],
+  ticket: ["التذاكر", "Tickets"],
+  system: ["النظام", "System"],
   globalCooldownSeconds: ["التبريد العام (ثانية)", "Global cooldown (s)"],
   ignoreBots: ["تجاهل البوتات", "Ignore bots"],
   deleteTrigger: ["حذف رسالة الأمر", "Delete trigger"],
@@ -88,6 +118,23 @@ const LABELS: Record<string, [string, string]> = {
 
 const PUNISHMENTS = ["removeRoles", "kick", "ban", "timeout", "none"];
 const ACTIONS = ["block", "timeout", "delete", "log"];
+const LOG_EVENT_OPTIONS: Option[] = [
+  { id: "messageDelete", name: "Message deleted" },
+  { id: "messageUpdate", name: "Message edited" },
+  { id: "memberJoin", name: "Member joined" },
+  { id: "memberLeave", name: "Member left" },
+  { id: "memberBan", name: "Member banned" },
+  { id: "memberUnban", name: "Member unbanned" },
+  { id: "roleCreate", name: "Role created" },
+  { id: "roleDelete", name: "Role deleted" },
+  { id: "roleUpdate", name: "Role updated" },
+  { id: "channelCreate", name: "Channel created" },
+  { id: "channelDelete", name: "Channel deleted" },
+  { id: "channelUpdate", name: "Channel updated" },
+  { id: "voiceState", name: "Voice activity" },
+  { id: "ticket", name: "Ticket activity" },
+  { id: "moderation", name: "Moderation activity" },
+];
 
 function label(key: string, t: (a: string, e: string) => string) {
   const found = LABELS[key];
@@ -194,17 +241,22 @@ function Field({
 
   if (typeof value === "boolean") {
     return (
-      <div className="flex items-center justify-between rounded-lg border border-border/60 bg-card/40 px-3 py-2">
-        <Label className="text-sm">{title}</Label>
-        <Switch checked={value} onCheckedChange={onChange} />
+      <div className="flex min-h-[4.25rem] items-center justify-between gap-4 rounded-2xl border border-border/60 bg-gradient-to-br from-card/70 to-background/35 px-4 py-3 shadow-sm transition-colors hover:border-primary/35">
+        <div className="min-w-0">
+          <Label className="block truncate text-sm font-semibold text-foreground">{title}</Label>
+          <span className={`mt-1 block text-[11px] font-medium ${value ? "text-success" : "text-muted-foreground"}`}>
+            {value ? t("مفعل ويُحفظ الآن", "Enabled and persisted") : t("معطل لكن إعداداته محفوظة", "Disabled but settings are saved")}
+          </span>
+        </div>
+        <Switch checked={value} onCheckedChange={onChange} aria-label={title} />
       </div>
     );
   }
 
   if (typeof value === "number") {
     return (
-      <div className="space-y-1.5">
-        <Label className="text-xs text-muted-foreground">{title}</Label>
+      <div className="flex min-h-[4.25rem] flex-col justify-between gap-1.5">
+        <Label className="text-xs font-semibold text-muted-foreground">{title}</Label>
         <Input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} />
       </div>
     );
@@ -212,7 +264,13 @@ function Field({
 
   if (Array.isArray(value)) {
     if (value.every((v) => typeof v === "string")) {
-      const opts = isRoleKey(name) ? ctx.roles : isChannelKey(name) ? ctx.channels : null;
+      const opts = name === "enabledEvents"
+        ? LOG_EVENT_OPTIONS
+        : isRoleKey(name)
+          ? ctx.roles
+          : isChannelKey(name)
+            ? ctx.channels
+            : null;
       return (
         <div className="space-y-1.5">
           <Label className="text-xs text-muted-foreground">{title}</Label>
@@ -313,8 +371,8 @@ function Field({
 
   const long = name === "message" || name === "description" || str.length > 60;
   return (
-    <div className="space-y-1.5">
-      <Label className="text-xs text-muted-foreground">{title}</Label>
+    <div className="flex min-h-[4.25rem] flex-col gap-1.5">
+      <Label className="text-xs font-semibold text-muted-foreground">{title}</Label>
       {long ? (
         <Textarea rows={3} value={str} onChange={(e) => onChange(e.target.value)} />
       ) : (
@@ -334,14 +392,15 @@ function ObjectFields({
   onChange: (next: Record<string, unknown>) => void;
 }) {
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid items-stretch gap-4 md:grid-cols-2">
       {Object.entries(data).map(([key, value]) => {
+        if (key === "panelMessageId") return null;
         const wide =
           (value && typeof value === "object" && !Array.isArray(value)) ||
           key === "message" ||
           key === "description";
         return (
-          <div key={key} className={wide ? "md:col-span-2" : ""}>
+          <div key={key} className={`${wide ? "md:col-span-2" : ""} h-full`}>
             <Field
               name={key}
               value={value}

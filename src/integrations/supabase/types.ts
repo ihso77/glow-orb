@@ -43,6 +43,75 @@ export type Database = {
           },
         ]
       }
+      site_notification_reads: {
+        Row: {
+          notification_id: string
+          read_at: string
+          user_id: string
+        }
+        Insert: {
+          notification_id: string
+          read_at?: string
+          user_id: string
+        }
+        Update: {
+          notification_id?: string
+          read_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "site_notification_reads_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: false
+            referencedRelation: "site_notifications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "site_notification_reads_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "discord_users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      site_notifications: {
+        Row: {
+          body_ar: string
+          body_en: string
+          created_at: string
+          href: string | null
+          id: string
+          notification_key: string
+          title_ar: string
+          title_en: string
+          tone: string
+        }
+        Insert: {
+          body_ar: string
+          body_en: string
+          created_at?: string
+          href?: string | null
+          id?: string
+          notification_key: string
+          title_ar: string
+          title_en: string
+          tone?: string
+        }
+        Update: {
+          body_ar?: string
+          body_en?: string
+          created_at?: string
+          href?: string | null
+          id?: string
+          notification_key?: string
+          title_ar?: string
+          title_en?: string
+          tone?: string
+        }
+        Relationships: []
+      }
       discord_users: {
         Row: {
           access_token: string | null
@@ -233,7 +302,9 @@ export type Database = {
           created_at: string
           icon: string | null
           id: string
+          invite_url: string | null
           locale: string
+          member_count: number
           name: string
           prefix: string
           timezone: string
@@ -243,7 +314,9 @@ export type Database = {
           created_at?: string
           icon?: string | null
           id: string
+          invite_url?: string | null
           locale?: string
+          member_count?: number
           name: string
           prefix?: string
           timezone?: string
@@ -253,7 +326,9 @@ export type Database = {
           created_at?: string
           icon?: string | null
           id?: string
+          invite_url?: string | null
           locale?: string
+          member_count?: number
           name?: string
           prefix?: string
           timezone?: string
@@ -431,7 +506,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      transfer_glow_coin: {
+        Args: {
+          p_amount: number
+          p_recipient_id: string
+          p_sender_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never
